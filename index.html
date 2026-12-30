@@ -522,8 +522,8 @@
 
     adminBtn.onclick = () => {
       if (!isAdmin) {
-        const pin = prompt("أدخل رمز الأدمن (الافتراضي: 1234):");
-        if (pin !== "1234") return;
+        const pin = prompt("وش تدور تراه مو (: 1234):");
+        if (pin !== "1121") return;
       }
       isAdmin = !isAdmin;
       document.body.classList.toggle("admin-mode", isAdmin);
