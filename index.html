@@ -28,22 +28,8 @@
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'IBM Plex Sans Arabic', sans-serif; }
     body { background-color: var(--bg-main); color: var(--text-main); display: flex; min-height: 100vh; position: relative; overflow-x: hidden; }
 
-    /* خلفية حرف M الشفافة */
-    .watermark-m {
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      opacity: 0.065;
-    }
-    .watermark-m svg {
-      width: min(62vw, 520px);
-      height: auto;
-      filter: blur(0.4px);
-    }
+    .watermark-m { position: fixed; inset: 0; pointer-events: none; z-index: 0; display: flex; align-items: center; justify-content: center; opacity: 0.065; }
+    .watermark-m svg { width: min(62vw, 520px); height: auto; filter: blur(0.4px); }
 
     .sidebar { width: 260px; background-color: var(--bg-sidebar); border-left: 1px solid #111214; display: flex; flex-direction: column; flex-shrink: 0; position: relative; z-index: 1; }
     .server-header { padding: 16px; font-weight: 700; font-size: 16px; border-bottom: 1px solid #111214; }
@@ -140,11 +126,9 @@
   </main>
 
   <script>
-    // ======= بيانات Supabase (غيّرها من Project Settings -> API) =======
     const SUPABASE_URL = "https://igudoijzjvcxscwjvatg.supabase.co";
     const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlndWRvaWp6anZjeHNjd2p2YXRnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg1ODkwNDIsImV4cCI6MjExNDE2NTA0Mn0.0Ot5IEaKlFLqg4WPoBM1-eF1OSy9dz3PMNW4uyGSb0I";
     const ADMIN_PIN = "1121";
-    // =================================================================
 
     const DEFAULT_DATA = {
       channels: [
@@ -199,23 +183,27 @@
     const adminBtn = document.getElementById("adminBtn");
 
     function isCloudConfigured() {
-      return !SUPABASE_URL.includes("YOUR-PROJECT") && !SUPABASE_ANON_KEY.includes("YOUR-ANON-KEY");
+      return SUPABASE_URL.startsWith("https://") && SUPABASE_ANON_KEY.length > 20;
     }
 
     async function loadCloudData() {
       if (!isCloudConfigured()) {
-        syncStatus.textContent = "وضع محلي (أضف مفاتيح Supabase)";
+        syncStatus.textContent = "وضع محلي";
         return;
       }
       try {
         const res = await fetch(`${SUPABASE_URL}/rest/v1/board_state?id=eq.main&select=payload`, {
           headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` }
         });
+        if (!res.ok) {
+          syncStatus.textContent = `خطأ اتصال (${res.status})`;
+          return;
+        }
         const rows = await res.json();
-        if (Array.isArray(rows) && rows[0]?.payload && Object.keys(rows[0].payload).length) {
+        if (Array.isArray(rows) && rows[0]?.payload && Array.isArray(rows[0].payload.channels)) {
           data = rows[0].payload;
           if (!data.channels.some(c => c.id === activeId) && activeId !== "logs") {
-            activeId = data.channels[0].id;
+            activeId = data.channels[0]?.id || "logs";
           }
         }
         syncStatus.textContent = "متصل ومحدّث";
@@ -228,10 +216,6 @@
       syncStatus.textContent = "جاري الحفظ...";
       clearTimeout(saveTimer);
       saveTimer = setTimeout(async () => {
-        if (!isCloudConfigured()) {
-          syncStatus.textContent = "محفوظ محلياً فقط";
-          return;
-        }
         try {
           const res = await fetch(`${SUPABASE_URL}/rest/v1/board_state?id=eq.main`, {
             method: "PATCH",
@@ -243,7 +227,7 @@
             },
             body: JSON.stringify({ payload: data, updated_at: new Date().toISOString() })
           });
-          syncStatus.textContent = res.ok ? "تم الحفظ للجميع" : "خطأ في الحفظ";
+          syncStatus.textContent = res.ok ? "تم الحفظ للجميع" : `خطأ في الحفظ (${res.status})`;
         } catch {
           syncStatus.textContent = "خطأ في الشبكة";
         }
@@ -256,9 +240,148 @@
       return "var(--accent-gray)";
     }
 
+    function calcOverall(ch) {
+      if (!ch.tasks.length) return 0;
+      return Math.round(ch.tasks.reduce((sum, t) => sum + Number(t.percent || 0), 0) / ch.tasks.length);
+    }
+
     function renderSidebar() {
       channelList.innerHTML = `<div class="category">المشاريع والفعاليات</div>`;
       data.channels.forEach(ch => {
         const btn = document.createElement("button");
         btn.className = "channel-btn" + (activeId === ch.id ? " active" : "");
-        btn.
+        btn.innerHTML = `<span class="hash">#</span><span>${ch.name}</span>`;
+        btn.onclick = () => { activeId = ch.id; render(); };
+        channelList.appendChild(btn);
+      });
+
+      const cat = document.createElement("div");
+      cat.className = "category";
+      cat.textContent = "عام";
+      channelList.appendChild(cat);
+
+      const logBtn = document.createElement("button");
+      logBtn.className = "channel-btn" + (activeId === "logs" ? " active" : "");
+      logBtn.innerHTML = `<span class="hash">#</span><span>سجل-التحديثات</span>`;
+      logBtn.onclick = () => { activeId = "logs"; render(); };
+      channelList.appendChild(logBtn);
+    }
+
+    function renderContent() {
+      if (activeId === "logs") {
+        currentTitle.textContent = "سجل-التحديثات";
+        overallBadge.textContent = `${data.logs.length} تحديث`;
+        contentArea.innerHTML = `
+          <div class="add-task-box">
+            <input type="text" id="newLogInput" placeholder="اكتب تحديثاً جديداً..." />
+            <button class="btn-sm btn-green" id="addLogBtn">إضافة تحديث</button>
+          </div>
+          ${data.logs.map(l => `
+            <div class="card log-item">
+              <div class="log-date">${l.date}</div>
+              <div class="log-text">${l.text}</div>
+            </div>
+          `).join("")}
+        `;
+        const addLogBtn = document.getElementById("addLogBtn");
+        if (addLogBtn) {
+          addLogBtn.onclick = () => {
+            const input = document.getElementById("newLogInput");
+            const txt = input.value.trim();
+            if (!txt) return;
+            data.logs.unshift({ date: new Date().toLocaleDateString("ar-SA"), text: txt });
+            scheduleCloudSave();
+            renderContent();
+          };
+        }
+        return;
+      }
+
+      const ch = data.channels.find(c => c.id === activeId) || data.channels[0];
+      activeId = ch.id;
+      currentTitle.textContent = ch.name;
+      overallBadge.textContent = `الإنجاز الكلي: ${calcOverall(ch)}%`;
+
+      contentArea.innerHTML = `
+        <p class="description">${ch.description}</p>
+        <div class="add-task-box">
+          <input type="text" id="newTaskInput" placeholder="اسم مهمة جديدة..." />
+          <button class="btn-sm btn-green" id="addTaskBtn">إضافة مهمة</button>
+        </div>
+        ${ch.tasks.map((t, idx) => `
+          <div class="card">
+            <div class="task-header">
+              <div class="task-name">${t.name}</div>
+              <div class="task-percent">${t.percent}%</div>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" style="width:${t.percent}%; background:${getBarColor(t.percent)}"></div>
+            </div>
+            <div class="admin-panel">
+              <div class="admin-row">
+                <input type="range" min="0" max="100" value="${t.percent}" data-idx="${idx}" class="task-slider" />
+                <button class="btn-sm btn-red delete-task" data-idx="${idx}">حذف</button>
+              </div>
+            </div>
+          </div>
+        `).join("")}
+      `;
+
+      const addTaskBtn = document.getElementById("addTaskBtn");
+      if (addTaskBtn) {
+        addTaskBtn.onclick = () => {
+          const input = document.getElementById("newTaskInput");
+          const name = input.value.trim();
+          if (!name) return;
+          ch.tasks.push({ name, percent: 0 });
+          scheduleCloudSave();
+          renderContent();
+          overallBadge.textContent = `الإنجاز الكلي: ${calcOverall(ch)}%`;
+        };
+      }
+
+      contentArea.querySelectorAll(".task-slider").forEach(slider => {
+        slider.oninput = (e) => {
+          const idx = Number(e.target.dataset.idx);
+          ch.tasks[idx].percent = Number(e.target.value);
+          renderContent();
+          scheduleCloudSave();
+        };
+      });
+
+      contentArea.querySelectorAll(".delete-task").forEach(btn => {
+        btn.onclick = (e) => {
+          const idx = Number(e.target.dataset.idx);
+          ch.tasks.splice(idx, 1);
+          scheduleCloudSave();
+          renderContent();
+        };
+      });
+    }
+
+    function render() {
+      renderSidebar();
+      renderContent();
+    }
+
+    adminBtn.onclick = () => {
+      if (!isAdmin) {
+        const pin = prompt("أدخل رمز الأدمن:");
+        if (pin !== ADMIN_PIN) return;
+        isAdmin = true;
+        document.body.classList.add("admin-mode");
+        adminBtn.textContent = "خروج من وضع الأدمن";
+        adminBtn.classList.add("active");
+      } else {
+        isAdmin = false;
+        document.body.classList.remove("admin-mode");
+        adminBtn.textContent = "دخول وضع الأدمن";
+        adminBtn.classList.remove("active");
+      }
+    };
+
+    render();
+    loadCloudData().then(render);
+  </script>
+</body>
+</html>
